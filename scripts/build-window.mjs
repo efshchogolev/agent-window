@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 
 // ---------- настройки ----------
 const SUMMARY_MIN_CHARS = 1500;   // итог короче — показывается как есть
@@ -26,6 +26,7 @@ const SUMMARY_TIMEOUT_MS = 120_000;
 const SUMMARY_PARALLEL = 3;
 const RESULT_MAX_CHARS = 8000;    // длинный вывод инструмента обрезается (с пометкой)
 const SUBAGENT_PREVIEW_CHARS = 500;
+const PREVIEW_CHARS = 240;         // столько символов запроса и итога видно в свёрнутом ходе
 const IMAGES_MAX_CHARS = 8_000_000; // картинки из запросов встраиваются в страницу, пока их вместе меньше ~6 МБ
 
 const SUMMARY_SYSTEM_PROMPT = [
@@ -169,6 +170,7 @@ function parseLog(file) {
     // Конец хода — последняя запись агента или результат инструмента: служебные записи пишутся и в простое.
     if (r.timestamp && !r.isSidechain && (r.type === 'assistant' || (r.type === 'user' && isToolResult(r)))) turn.end = r.timestamp;
     if (r.gitBranch) meta.gitBranch = r.gitBranch;
+    if (r.cwd) meta.cwd ??= r.cwd;
     if (r.version) meta.version = r.version;
 
     if (!DIALOG_TYPES.has(r.type)) {
@@ -593,6 +595,16 @@ function subagentHtml(s) {
   return `<details class="sub"><summary><b class="cname">${name}</b>${state[0] === 'ok' ? '' : `<span class="badge b-${state[0]}">${state[1]}</span>`}</summary><div class="cb"><div class="muted small">${[type, facts].filter(Boolean).join(' · ')}</div>${prompt}${reportHtml}</div></details>`;
 }
 
+// Начало запроса одной строкой, без разметки: для свёрнутого хода.
+function requestPreview(raw) {
+  let t = String(raw || '');
+  if (t.includes('<task-notification>')) return `Фоновая задача: ${tagOf(t, 'summary') || tagOf(t, 'status') || 'уведомление'}`;
+  t = t.replace(/<pasted_content[\s\S]*?<\/pasted_content>/g, ' [вставленный текст] ').replace(/<!--[\s\S]*?-->/g, ' ')
+    .split('\n').filter(l => !l.trimStart().startsWith('>')).join(' ')
+    .replace(/\[картинка\]/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  return t.length > PREVIEW_CHARS ? `${t.slice(0, PREVIEW_CHARS).trimEnd()}…` : t;
+}
+
 function turnHtml(turn, v) {
   // Полоса цифр: что было между запросом и итогом. Нулевые показатели не показываются.
   const added = v.files.reduce((a, f) => a + f.added, 0), removed = v.files.reduce((a, f) => a + f.removed, 0);
@@ -610,7 +622,15 @@ function turnHtml(turn, v) {
     ms ? stat('clock', '', dur(ms), 'работа агента') : '',
   ].filter(Boolean).join('');
   const who = WHO[turn.author] || ['peer', 'w-peer'];
-  const head = `<div class="th"><span class="thl"><b>Ход ${turn.n}</b><span class="who ${who[1]}">${ICONS[who[0]]}${esc(turn.author)}</span></span><span>${esc(time(turn.start))}</span></div>${strip ? `<div class="strip">${strip}</div>` : ''}`;
+  const head = `<div class="th"><span class="thl"><b>Ход ${turn.n}</b><span class="who ${who[1]}">${ICONS[who[0]]}${esc(turn.author)}</span></span><span class="thr">${esc(time(turn.start))}<i class="chev"></i></span></div>${strip ? `<div class="strip">${strip}</div>` : ''}`;
+  // Свёрнутый ход: начало запроса и краткий итог. Полные тексты — в раскрытом ходе.
+  const reqPv = requestPreview(turn.request);
+  const imgNote = turn.images?.length ? `<span class="muted"> · ${turn.images.length} ${plural(turn.images.length, 'картинка', 'картинки', 'картинок')}</span>` : '';
+  const finFlat = (v.final || '').replace(/\s+/g, ' ').trim();
+  const finPv = !v.final ? `<span class="muted">Ход не закончился сообщением агента.</span>`
+    : v.summary ? `<div class="text">${esc(v.summary.text)}</div><div class="rnote pvnote"><span class="badge b-model">сокращено моделью ${esc(v.summary.model)}</span></div>`
+    : `<div class="clamp">${esc(finFlat.length > PREVIEW_CHARS * 2 ? finFlat.slice(0, PREVIEW_CHARS * 2).trimEnd() + '…' : finFlat)}</div>`;
+  const preview = `<div class="pv"><div class="pvrow"><span class="pvl">${ICONS.msg}Запрос</span><div class="clamp c2">${esc(reqPv) || '<span class="muted">(без текста)</span>'}${imgNote}</div></div><div class="pvrow pvfin"><span class="pvl">${ICONS.check}Итог</span><div>${finPv}</div></div></div>`;
 
   let request;
   if (turn.requestSummary) {
@@ -666,7 +686,7 @@ function turnHtml(turn, v) {
   const middle = `${files}${tools}${problemsHtml}${subs}${hidden}`;
   const work = middle ? `<details class="work"><summary>Ход работы: файлы, инструменты, субагенты и скрытое</summary>${middle}</details>` : '';
 
-  return `<article class="turn" id="turn-${turn.n}"><div class="rail"><span>${turn.n}</span></div><div class="tc">${head}${request}${v.compactions.length ? `<div class="cvis">${v.compactions.map(m => markerHtml(m, v.steps.length)).join('')}</div>` : ''}${work}${final}${unknown}</div></article>`;
+  return `<article class="turn" id="turn-${turn.n}"><div class="rail"><span>${turn.n}</span></div><details class="tc turnd"><summary class="tsum">${head}${preview}</summary>${request}${v.compactions.length ? `<div class="cvis">${v.compactions.map(m => markerHtml(m, v.steps.length)).join('')}</div>` : ''}${work}${final}${unknown}</details></article>`;
 }
 
 function pageHtml(meta, turns, views, stats) {
@@ -674,17 +694,39 @@ function pageHtml(meta, turns, views, stats) {
   const c = meta.cost || {};
   const allSteps = views.reduce((a, v) => a + v.steps.length, 0);
   const sessionMs = meta.first && meta.last ? new Date(meta.last) - new Date(meta.first) : 0;
-  const item = (icon, label, value, title) => value ? `<div${title ? ` title="${esc(title)}"` : ''}><dt>${ICONS[icon] || ''}${label}</dt><dd${title ? ' class="hint"' : ''}>${value}</dd></div>` : '';
+  const item = (icon, label, value, tip, cls = '') => value ? `<div class="${cls}"><dt>${ICONS[icon] || ''}${label}</dt><dd>${tip ? `<span class="tip" tabindex="0" data-tip="${esc(tip)}">${value}</span>` : value}</dd></div>` : '';
+
+  // Инструменты всей сессии: внутренние и внешние отдельно; в названии — самый частый, остальные по раскрытию.
+  const byName = new Map();
+  for (const v of views) for (const [n, k] of v.byName) byName.set(n, (byName.get(n) || 0) + k);
+  const toolGroup = (pick, icon, label, cls) => {
+    const list = [...byName.entries()].filter(([n]) => pick(n)).sort((a, b) => b[1] - a[1]);
+    if (!list.length) return '';
+    const total = list.reduce((a, [, k]) => a + k, 0);
+    const top = toolName(list[0][0]);
+    const chips = list.map(([n, k]) => { const t = toolName(n); return `<span class="chip mono ${cls}" title="${esc(n)}">${esc(t.tool)}${t.server ? ` <i>${esc(t.server)}</i>` : ''} <b>×${k}</b></span>`; }).join(' ');
+    return `<div class="wide tg ${cls}"><details><summary><span class="tgl">${ICONS[icon]}${label}</span><b>${total}</b><span class="muted">чаще всего</span><b class="mono">${esc(top.tool)}</b><span class="muted">×${list[0][1]}${list.length > 1 ? ` · ещё ${list.length - 1} ${plural(list.length - 1, 'инструмент', 'инструмента', 'инструментов')}` : ''}</span></summary><div class="chips">${chips}</div></details></div>`;
+  };
+  const compactions = views.reduce((a, v) => a + v.compactions.length, 0);
+  const added = views.reduce((a, v) => a + v.files.reduce((x, f) => x + f.added, 0), 0);
+  const removed = views.reduce((a, v) => a + v.files.reduce((x, f) => x + f.removed, 0), 0);
+  const cwd = env.workingDirectory || meta.cwd || '';
+  const branch = meta.gitBranch && meta.gitBranch !== 'HEAD' ? meta.gitBranch : '';
+  let repo = '';
+  if (branch && cwd) {
+    try { repo = path.basename(execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim()); } catch { repo = path.basename(cwd); }
+  }
   const metaHtml = [
     item('clock', 'Длительность сессии', esc(dur(sessionMs)), `Начало: ${time(meta.first)} · последнее обращение: ${time(meta.last)}`),
-    item('turns', 'Ходов', String(turns.length)),
-    item('tool', 'Вызовов инструментов', String(allSteps)),
-    item('lines', 'Строк', c.totalLinesAdded != null ? `<b class="add">+${esc(c.totalLinesAdded)}</b> <b class="del">−${esc(c.totalLinesRemoved)}</b>` : ''),
+    item('turns', 'Ходов', turns.length ? String(turns.length) : ''),
+    item('compact', 'Сжатий контекста', compactions ? String(compactions) : '', 'После сжатия агент работает по пересказу переписки, а не по ней самой: чем больше сжатий, тем выше шанс, что часть ранних договорённостей потеряна.', 'warn'),
+    item('lines', 'Строк', (added || removed) ? `<b class="add">+${esc(added)}</b> <b class="del">−${esc(removed)}</b>` : ''),
     item('agent', 'Субагентов', meta.subagentFiles ? String(meta.subagentFiles) : ''),
-    item('folder', 'Рабочая папка', esc(short(env.workingDirectory || ''))),
-    item('branch', 'Ветка Git', esc(meta.gitBranch || '')),
-    item('', 'Модель', esc([...meta.models].join(', '))),
-    item('', 'Claude Code', esc(meta.version || '')),
+    item('', 'Модель', esc([...meta.models].filter(m => m && m !== '<synthetic>').join(', '))),
+    item('folder', 'Рабочая папка', esc(short(cwd))),
+    item('branch', `Ветка ${esc(repo)}`, esc(branch)),
+    toolGroup(n => !isExternal(n), 'tool', 'Инструменты', ''),
+    toolGroup(isExternal, 'globe', 'Внешние вызовы', 'c-ext'),
   ].join('');
 
   const ss = stats.session || {};
@@ -830,7 +872,35 @@ details.marker{display:block}details.marker>summary{width:100%;flex-wrap:nowrap;
 .prow:first-child{border-top:0;padding-top:0}.pbody{min-width:0}
 
 .meta dt{display:flex;align-items:center;gap:6px}.meta dt svg{color:var(--faint)}
-.meta dd.hint{text-decoration:underline dotted var(--faint);text-underline-offset:3px;cursor:help;width:fit-content}
+.raw{margin-top:4px}
+.tip{position:relative;text-decoration:underline dotted var(--faint);text-underline-offset:3px;cursor:default;outline:0}
+.tip::after{content:attr(data-tip);display:none;position:absolute;left:0;top:calc(100% + 6px);z-index:5;width:max-content;max-width:min(360px,80vw);background:var(--fg);color:var(--bg);font:12px/1.45 var(--sans);padding:6px 9px;border-radius:6px;white-space:normal}
+.tip:hover::after,.tip:focus::after{display:block}
+.meta .warn dt,.meta .warn dt svg,.meta .warn dd{color:var(--warn)}
+.meta .tg details{margin:0}.meta .tg summary{font-size:14px;color:var(--fg);gap:7px;align-items:center}
+.meta .tg summary b.mono{font-size:13px}
+.tgl{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mut)}.tgl svg{color:var(--faint)}
+.meta .tg.c-ext .tgl,.meta .tg.c-ext .tgl svg{color:var(--peer)}
+.meta .tg .chips{margin:6px 0 0}
+/* свёрнутый ход */
+details.turnd{margin:0}
+.tsum{display:block;width:100%;max-width:none;color:inherit;font-size:inherit}
+.tsum::before{display:none}
+.tsum:hover .th b{color:var(--fg)}
+.thr{display:inline-flex;align-items:center;gap:10px}
+.chev{width:7px;height:7px;border-right:1.5px solid var(--faint);border-bottom:1.5px solid var(--faint);transform:rotate(-45deg);transition:transform .12s;margin-bottom:2px}
+details.turnd[open]>.tsum .chev{transform:rotate(45deg)}
+.tsum:hover .chev{border-color:var(--fg2)}
+.th:last-child{padding-bottom:12px}
+.pv{border-top:1px solid var(--line2);padding:6px 0 8px}
+.pvrow{display:grid;grid-template-columns:104px minmax(0,1fr);gap:16px;padding:5px 18px;font-size:14px;color:var(--fg)}
+.pvl{display:flex;align-items:center;gap:6px;font-size:12px;line-height:22px;color:var(--mut);font-weight:500;align-self:start}.pvl svg{color:var(--faint)}
+.pvfin .pvl,.pvfin .pvl svg{color:var(--acc)}
+.clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}.clamp.c2{-webkit-line-clamp:2;color:var(--fg2)}
+.pvnote{margin:4px 0 0}
+details.turnd[open]>.tsum .pv{display:none}
+details.turnd[open]>.tsum{border-bottom:1px solid var(--line2)}
+@media (max-width:640px){.pvrow{grid-template-columns:1fr;gap:2px}}
 .ssum{background:var(--acc-bg);border-radius:10px;padding:14px 18px;margin:18px 0 4px}.ssum .text{font-size:14.5px}
 .thl{display:flex;align-items:center;gap:10px}
 .who{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;border-radius:10px;padding:1px 8px 1px 6px}
@@ -845,7 +915,7 @@ details.work[open]>summary{border-bottom:1px solid var(--line2)}
 details.work>.row:first-of-type{border-top:0}
 .tc>.row.k-final{border-top:1px solid var(--line2)}
 /* полоса цифр вверху хода */
-.strip{display:flex;flex-wrap:wrap;gap:6px 18px;padding:8px 18px 12px;border-bottom:1px solid var(--line2)}
+.strip{display:flex;flex-wrap:wrap;gap:6px 18px;padding:8px 18px 12px}
 .stat{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mut)}
 .stat svg{flex:none;color:var(--faint)}.stat b{color:var(--fg);font-weight:600}.stat i{font-style:normal}
 .stat i.add{color:var(--ok)}.stat i.del{color:var(--bad)}
@@ -882,13 +952,13 @@ table.cost th{color:var(--mut)}table.cost td:first-child,table.cost th:first-chi
 .top .unknown{margin:12px 0 0}
 </style></head><body><main>
 <div class="top"><h1>${esc(meta.title || 'Сессия Claude Code')}</h1>
-<div class="sub1">Окно в агента: что агент сделал в каждом ходе. Собрано из лога ${esc(time(new Date().toISOString()))}.</div>
+<div class="sub1">Окно в агента: что агент сделал за сессию, ход за ходом. Собрано из лога ${esc(time(new Date().toISOString()))}${meta.version ? ` · Claude Code ${esc(meta.version)}` : ''}</div>
+<div class="raw">Сырой лог · <a href="file://${encodeURI(meta.file)}">${esc(short(meta.file))}</a></div>
 ${sessionHtml}
 <dl class="meta">${metaHtml}</dl>
-<div class="raw">Сырой лог · <a href="file://${encodeURI(meta.file)}">${esc(short(meta.file))}</a></div>
 ${meta.badLines ? `<div class="unknown">Не удалось посмотреть ${meta.badLines} ${plural(meta.badLines, 'строку', 'строки', 'строк')} лога: формат поменялся или строка повреждена.</div>` : ''}
 ${stats.failed ? `<div class="unknown">Сократить не удалось в ${stats.failed} ${plural(stats.failed, 'ходе', 'ходах', 'ходах')}: там итог показан целиком.</div>` : ''}
-<div class="bar"><button onclick="document.querySelectorAll('details').forEach(d=>d.open=true)">Раскрыть всё</button><button onclick="document.querySelectorAll('details').forEach(d=>d.open=false)">Свернуть всё</button></div>
+<div class="bar"><button onclick="document.querySelectorAll('details.turnd').forEach(d=>d.open=true)">Раскрыть ходы</button><button onclick="document.querySelectorAll('details').forEach(d=>d.open=true)">Раскрыть всё</button><button onclick="document.querySelectorAll('details').forEach(d=>d.open=false)">Свернуть всё</button></div>
 ${preHtml}</div>
 ${turns.map((t, i) => turnHtml(t, views[i])).join('\n')}
 </main></body></html>`;
