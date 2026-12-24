@@ -882,6 +882,11 @@ details.marker{display:block}details.marker>summary{width:100%;flex-wrap:nowrap;
 .tgl{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mut)}.tgl svg{color:var(--faint)}
 .meta .tg.c-ext .tgl,.meta .tg.c-ext .tgl svg{color:var(--peer)}
 .meta .tg .chips{margin:6px 0 0}
+/* вся лента ходов — один аккордеон */
+details.feed{margin:16px 0 0}
+details.feed>summary{width:100%;align-items:center;gap:8px;padding:12px 16px;background:var(--surface);border:1px solid var(--line);border-radius:10px;font-size:14px;color:var(--fg)}
+details.feed>summary svg{color:var(--faint)}details.feed>summary .count{font:600 12px var(--mono);color:var(--mut)}
+details.feed>summary:hover{border-color:var(--faint)}
 /* свёрнутый ход */
 details.turnd{margin:0}
 .tsum{display:block;width:100%;max-width:none;color:inherit;font-size:inherit}
@@ -958,9 +963,11 @@ ${sessionHtml}
 <dl class="meta">${metaHtml}</dl>
 ${meta.badLines ? `<div class="unknown">Не удалось посмотреть ${meta.badLines} ${plural(meta.badLines, 'строку', 'строки', 'строк')} лога: формат поменялся или строка повреждена.</div>` : ''}
 ${stats.failed ? `<div class="unknown">Сократить не удалось в ${stats.failed} ${plural(stats.failed, 'ходе', 'ходах', 'ходах')}: там итог показан целиком.</div>` : ''}
-<div class="bar"><button onclick="document.querySelectorAll('details.turnd').forEach(d=>d.open=true)">Раскрыть ходы</button><button onclick="document.querySelectorAll('details').forEach(d=>d.open=true)">Раскрыть всё</button><button onclick="document.querySelectorAll('details').forEach(d=>d.open=false)">Свернуть всё</button></div>
+<div class="bar"><button onclick="document.querySelectorAll('details.feed,details.turnd').forEach(d=>d.open=true)">Раскрыть ходы</button><button onclick="document.querySelectorAll('details').forEach(d=>d.open=true)">Раскрыть всё</button><button onclick="document.querySelectorAll('details').forEach(d=>d.open=false)">Свернуть всё</button></div>
 ${preHtml}</div>
+<details class="feed"><summary>${ICONS.turns}<b>Ходы</b><span class="count">${turns.length}</span><span class="muted">запрос, работа агента и итог по каждому${turns.length ? ` · ${esc(time(turns[0].start))} — ${esc(time(meta.last))}` : ''}</span></summary>
 ${turns.map((t, i) => turnHtml(t, views[i])).join('\n')}
+</details>
 </main></body></html>`;
 }
 
