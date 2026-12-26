@@ -1,101 +1,101 @@
-# agent-window — окно в агента
+# agent-window
 
-Скилл для Claude Code. Собирает из лога сессии одну HTML-страницу, по которой видно, что агент сделал за сессию: о чём его просили, чем закончился каждый ход и что было между запросом и итогом.
+A skill for Claude Code. It builds one HTML page from a session log that shows what the agent did in the session: what it was asked, how each turn ended, and what happened between the request and the result.
 
-Страница статическая: без сервера, без зависимостей, открывается в браузере, светлая и тёмная тема. Интерфейс страницы на русском.
+The page is static: no server, no dependencies, opens in a browser, light and dark theme. The page interface is in Russian.
 
-## Установка
+## Install
 
-Нужны Node 18+ и Claude Code.
+You need Node 18+ and Claude Code.
 
 ```bash
 git clone https://github.com/efshchogolev/agent-window.git ~/.claude/skills/agent-window
 ```
 
-Скилл появится во всех проектах со следующей сессии Claude Code. Обновление:
+The skill appears in all projects from the next Claude Code session. To update:
 
 ```bash
 git -C ~/.claude/skills/agent-window pull
 ```
 
-## Как пользоваться
+## Usage
 
-В сессии Claude Code напиши «собери окно по этой сессии» или «покажи, что ты сделал за сессию». Агент запустит скрипт и откроет страницу.
+In a Claude Code session, ask "build the agent window for this session" or "show me what you did this session". The agent runs the script and opens the page.
 
-Скрипт можно запустить и самому:
+You can also run the script yourself:
 
 ```bash
 node ~/.claude/skills/agent-window/scripts/build-window.mjs
 ```
 
-| Параметр | Что делает |
+| Option | What it does |
 |---|---|
-| без параметров | берёт лог текущей сессии (`CLAUDE_CODE_SESSION_ID`), иначе самый свежий лог проекта текущей папки |
-| `--session <id или путь к .jsonl>` | другая сессия; логи лежат в `~/.claude/projects/<папка проекта>/<id>.jsonl` |
-| `--out <файл.html>` | куда записать страницу; по умолчанию `~/.claude/agent-window/<id>.html` |
-| `--no-summary` | не вызывать модель: длинные запросы и итоги показываются целиком, сводки сессии нет |
+| no options | takes the log of the current session (`CLAUDE_CODE_SESSION_ID`), otherwise the newest log of the current folder's project |
+| `--session <id or path to .jsonl>` | another session; logs are in `~/.claude/projects/<project folder>/<id>.jsonl` |
+| `--out <file.html>` | where to write the page; default is `~/.claude/agent-window/<id>.html` |
+| `--no-summary` | do not call the model: long requests and results are shown in full, and there is no session summary |
 
-## Что на странице
+## What is on the page
 
-Единица окна — **ход**: запрос и вся работа агента до остановки.
+The unit of the window is a **turn**: a request and all the agent's work until it stops.
 
-Вверху страницы:
+At the top of the page:
 
-- сводка сессии в 3–6 пунктах: какую задачу решали, что сделано, что осталось открытым;
-- ссылка на сырой лог;
-- цифры и окружение: длительность, число ходов, сжатий контекста, добавленных и удалённых строк, субагентов, модель, рабочая папка, ветка репозитория;
-- инструменты и внешние вызовы отдельно: число и самый частый, остальные раскрываются по частоте.
+- a session summary in 3–6 points: what task was worked on, what was done, what is still open;
+- a link to the raw log;
+- numbers and environment: duration, number of turns, context compactions, added and removed lines, subagents, model, working folder, repository branch;
+- tools and external calls, separately: the count and the most frequent one; the rest expand, sorted by frequency.
 
-То, чего в сессии не было, не показывается.
+Anything that did not happen in the session is not shown.
 
-Лента ходов свёрнута целиком в один блок «Ходы N», внутри каждый ход тоже свёрнут. В свёрнутом ходе видно, кто его начал, полосу цифр, начало запроса и краткий итог. В раскрытом:
+The turn feed is collapsed into one block, "Ходы N" (turns), and each turn inside it is collapsed too. A collapsed turn shows who started it, a row of numbers, the start of the request and a short result. An expanded turn shows:
 
-- кто начал ход: пользователь, фоновая задача или другая сессия;
-- полоса цифр: инструменты, внешние вызовы, файлы и строки, субагенты, проблемы, сжатия контекста, поправки пользователя, время работы;
-- запрос (длинный сокращён, исходный раскрывается рядом);
-- сжатие контекста: после какого вызова инструмента оно случилось и насколько сжат контекст;
-- итог хода: последнее сообщение агента (длинное сокращено, исходное раскрывается рядом).
+- who started the turn: the user, a background task or another session;
+- the row of numbers: tools, external calls, files and lines, subagents, problems, context compactions, user corrections, working time;
+- the request (a long one is shortened; the original expands next to it);
+- context compaction: after which tool call it happened and how much the context shrank;
+- the result of the turn: the agent's last message (a long one is shortened; the original expands next to it).
 
-Скрыто и раскрывается:
+Hidden until expanded:
 
-- изменённые файлы построчно, в виде диффа;
-- каждый вызов инструмента с вызовом и результатом целиком; внешние вызовы (MCP, веб) отдельно от обычных инструментов;
-- ошибки, отказы в разрешении, прерывания, сообщения пользователя по ходу работы;
-- субагенты: задание и отчёт;
-- промежуточные сообщения агента и служебные события.
+- changed files line by line, as a diff;
+- every tool call with its full input and result; external calls (MCP, web) apart from ordinary tools;
+- errors, permission denials, interruptions, user messages sent while the agent was working;
+- subagents: the task and the report;
+- the agent's intermediate messages and service events.
 
-## Где используется модель
+## Where a model is used
 
-Только в трёх местах, и каждое помечено на странице:
+Only in three places, and each is labelled on the page:
 
-1. сокращение запроса длиннее 600 символов;
-2. сокращение итога хода длиннее 1500 символов;
-3. сводка сессии — из исходных запросов и итогов ходов.
+1. shortening a request longer than 600 characters;
+2. shortening a turn result longer than 1500 characters;
+3. the session summary, built from the original requests and turn results.
 
-Вызов идёт через `claude -p --model haiku`, под твоей подпиской Claude Code. Результаты сохраняются в `<страница>.summaries.json`, повторная сборка модель не вызывает. Если модель недоступна, текст показывается целиком.
+The call goes through `claude -p --model haiku`, under your Claude Code subscription. Results are saved in `<page>.summaries.json`, so rebuilding the page does not call the model again. If the model is unavailable, the text is shown in full.
 
-Всё остальное на странице собрано из лога без модели.
+Everything else on the page comes from the log without a model.
 
-## Чего окно не делает
+## What the window does not do
 
-- Не меняет лог и ничего не добавляет от себя, кроме помеченного текста модели.
-- Не показывает запись, которую не смогло распознать: на её месте стоит пометка «посмотреть не удалось, формат поменялся». Списки известных типов записей — в начале скрипта.
-- Не показывает шаги внутри субагента: только задание, число вызовов и отчёт.
-- Не показывает сессии обычного чата Claude: только логи Claude Code.
+- It does not change the log and adds nothing of its own, except the labelled model text.
+- It does not show a record it could not recognise: a note stands in its place, saying the record could not be shown because the format changed. The lists of known record types are at the top of the script.
+- It does not show the steps inside a subagent: only the task, the number of calls and the report.
+- It does not show sessions of the regular Claude chat: only Claude Code logs.
 
-## Осторожно со страницей
+## Be careful with the page
 
-В HTML лежит вся сессия: запросы, картинки, содержимое файлов, вывод команд. Отправить страницу — то же, что отправить лог. Перед тем как кому-то её показать, просмотри её сам.
+The HTML holds the whole session: requests, images, file contents, command output. Sending the page is the same as sending the log. Look through it yourself before you show it to anyone.
 
-## Ограничения
+## Limitations
 
-- Формат логов Claude Code нигде не описан и меняется. Скрипт проверен на Claude Code 2.1.353, macOS, Node 20; на Windows и Linux не запускался.
-- Проверен на двух длинных сессиях (по 30–50 ходов, до 700 вызовов инструментов). Страница такой сессии весит 4–8 МБ.
-- Markdown в сообщениях агента не отрисовывается, текст показан как есть.
+- The Claude Code log format is not documented and changes. The script was tested on Claude Code 2.1.353, macOS, Node 20; it has not been run on Windows or Linux.
+- Tested on two long sessions (30–50 turns each, up to 700 tool calls). The page for such a session is 4–8 MB.
+- Markdown in the agent's messages is not rendered; the text is shown as is.
 
-## Состав
+## Contents
 
-- `SKILL.md` — инструкция для агента: когда и как собирать окно, какие правила нельзя ломать при правке скрипта.
-- `scripts/build-window.mjs` — сам скрипт, Node без зависимостей.
+- `SKILL.md` — instructions for the agent: when and how to build the window, and which rules must not be broken when the script is edited.
+- `scripts/build-window.mjs` — the script itself, Node with no dependencies.
 
-Автор: Efim Shchegolev.
+Author: Efim Shchegolev.
