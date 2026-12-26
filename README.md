@@ -9,7 +9,7 @@
 Нужны Node 18+ и Claude Code.
 
 ```bash
-git clone git@github.com:efshchogolev/agent-window.git ~/.claude/skills/agent-window
+git clone https://github.com/efshchogolev/agent-window.git ~/.claude/skills/agent-window
 ```
 
 Скилл появится во всех проектах со следующей сессии Claude Code. Обновление:
