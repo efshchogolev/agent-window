@@ -83,10 +83,6 @@ Everything else on the page comes from the log without a model.
 - It does not show the steps inside a subagent: only the task, the number of calls and the report.
 - It does not show sessions of the regular Claude chat: only Claude Code logs.
 
-## Be careful with the page
-
-The HTML holds the whole session: requests, images, file contents, command output. Sending the page is the same as sending the log. Look through it yourself before you show it to anyone.
-
 ## Limitations
 
 - The Claude Code log format is not documented and changes. The script was tested on Claude Code 2.1.353, macOS, Node 20; it has not been run on Windows or Linux.
